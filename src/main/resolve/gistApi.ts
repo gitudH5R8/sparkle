@@ -7,6 +7,7 @@ interface GistInfo {
   id: string
   description: string
   html_url: string
+  files: Record<string, unknown>
 }
 
 const GIST_DESCRIPTION = 'Auto Synced Sparkle Runtime Config'
@@ -85,20 +86,25 @@ async function createGist(token: string, fileName: string, content: string): Pro
 
 async function updateGist(
   token: string,
-  id: string,
+  gist: GistInfo,
   fileName: string,
   content: string,
   encrypted: boolean
 ): Promise<void> {
   const { 'mixed-port': port = 7890 } = await getControledMihomoConfig()
+  const files: Record<string, { content: string } | null> = {
+    [fileName]: { content }
+  }
+  const staleFileName = getStaleGistFileName(encrypted)
+  if (Object.prototype.hasOwnProperty.call(gist.files, staleFileName)) {
+    files[staleFileName] = null
+  }
+
   return await axios.patch(
-    `https://api.github.com/gists/${id}`,
+    `https://api.github.com/gists/${gist.id}`,
     {
       description: GIST_DESCRIPTION,
-      files: {
-        [fileName]: { content },
-        [getStaleGistFileName(encrypted)]: null
-      }
+      files
     },
     {
       headers: {
@@ -142,7 +148,7 @@ export async function uploadRuntimeConfig(): Promise<void> {
   const gist = gists.find((gist) => gist.description === GIST_DESCRIPTION)
   const { content, encrypted, fileName } = await getGistUploadContent()
   if (gist) {
-    await updateGist(githubToken, gist.id, fileName, content, encrypted)
+    await updateGist(githubToken, gist, fileName, content, encrypted)
   } else {
     await createGist(githubToken, fileName, content)
   }
