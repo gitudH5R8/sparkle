@@ -1,4 +1,5 @@
 import fs from 'fs'
+import { createHash } from 'crypto'
 import AdmZip from 'adm-zip'
 import path from 'path'
 import zlib from 'zlib'
@@ -257,13 +258,23 @@ async function resolveResource(binInfo: ResourceInfo) {
 /**
  * download file and save to `path`
  */
-async function downloadFile(url: string | URL | Request, path: fs.PathOrFileDescriptor) {
+async function downloadFile(
+  url: string | URL | Request,
+  path: fs.PathOrFileDescriptor,
+  expectedSha256?: string
+) {
   const response = await fetch(url, {
     method: 'GET',
     headers: { 'Content-Type': 'application/octet-stream' }
   })
-  const buffer = await response.arrayBuffer()
-  fs.writeFileSync(path, new Uint8Array(buffer))
+  if (!response.ok) {
+    throw new Error(`Failed to download "${url}": HTTP ${response.status}`)
+  }
+  const buffer = new Uint8Array(await response.arrayBuffer())
+  if (expectedSha256 && createHash('sha256').update(buffer).digest('hex') !== expectedSha256) {
+    throw new Error(`SHA-256 mismatch for "${url}"`)
+  }
+  fs.writeFileSync(path, buffer)
 
   console.log(`[INFO]: download finished "${url}"`)
 }
@@ -405,19 +416,22 @@ const resolveSubstoreFrontend = async () => {
   console.log(`[INFO]: sub-store-frontend finished`)
 }
 const resolveFont = async () => {
-  // const targetPath = path.join(cwd, 'src', 'renderer', 'src', 'assets', 'NotoColorEmoji.ttf')
-  const targetPath = path.join(cwd, 'src', 'renderer', 'src', 'assets', 'twemoji.ttf')
+  const targetPath = path.join(cwd, 'src', 'renderer', 'src', 'assets', 'twemoji.woff2')
+  const expectedSha256 = 'ac54a85ea6abbcea98e7635c746cf02ac4e6cdd418dfd1b97239b27685883418'
 
-  if (fs.existsSync(targetPath)) {
+  if (
+    fs.existsSync(targetPath) &&
+    createHash('sha256').update(fs.readFileSync(targetPath)).digest('hex') === expectedSha256
+  ) {
     return
   }
   await downloadFile(
-    // 'https://github.com/googlefonts/noto-emoji/raw/main/fonts/NotoColorEmoji.ttf',
-    'https://github.com/Sav22999/emoji/raw/refs/heads/master/font/twemoji.ttf',
-    targetPath
+    'https://raw.githubusercontent.com/Sav22999/emoji/f5745695ce97aa58c46604c47d1365269cc09d14/font/twemoji.woff2',
+    targetPath,
+    expectedSha256
   )
 
-  console.log(`[INFO]: twemoji.ttf finished`)
+  console.log(`[INFO]: twemoji.woff2 finished`)
 }
 
 type Task = {
